@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ผู้พิทักษ์ศีล 5 - Dashboard Edition</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+body{
+ margin:0;
+ font-family:'Kanit',sans-serif;
+ background:linear-gradient(#0ea5e9,#ffffff);
+ display:flex;
+ justify-content:center;
+ align-items:center;
+ min-height:100vh;
+}
+.app{
+ background:white;
+ width:95%;
+ max-width:900px;
+ padding:25px;
+ border-radius:20px;
+ box-shadow:0 15px 40px rgba(0,0,0,0.2);
+ text-align:center;
+}
+.progress-container{
+ width:100%;background:#e5e7eb;
+ border-radius:20px;overflow:hidden;height:20px;margin:10px 0;
+}
+.progress-bar{
+ height:100%;width:0%;
+ background:linear-gradient(90deg,#0ea5e9,gold);
+ transition:width 0.4s ease;
+}
+.lotus-wrap{
+ display:flex;justify-content:center;gap:8px;margin:15px 0;
+}
+.lotus{
+ width:30px;height:30px;border-radius:50%;
+ background:#e5e7eb;transition:0.4s;
+}
+.lotus.active{
+ background:gold;box-shadow:0 0 15px gold;
+}
+button{
+ padding:10px;margin:6px 0;width:100%;
+ border:none;border-radius:10px;
+ background:#e2e8f0;cursor:pointer;
+}
+button:hover{background:#0ea5e9;color:white;}
+.cert{
+ border:3px solid gold;
+ padding:15px;
+ margin-top:15px;
+}
+canvas{
+ margin-top:20px;
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+<h2>🎮 ผู้พิทักษ์ศีล 5</h2>
+
+<div>คะแนน: <span id="score">0</span></div>
+
+<div class="progress-container">
+ <div class="progress-bar" id="progressBar"></div>
+</div>
+<div id="progressText">ข้อที่ 1 / 20</div>
+
+<div class="lotus-wrap" id="lotusWrap"></div>
+
+<div id="gameArea"></div>
+
+<canvas id="chartCanvas"></canvas>
+<div id="certificate"></div>
+
+</div>
+
+<script>
+let score=0,current=0,total=20;
+let silaScore=[0,0,0,0,0];
+let silaEarned=[false,false,false,false,false];
+
+const questionBank=[
+{q:"เห็นเพื่อนตีสัตว์",c:"ห้ามทันที",w:"ไม่สนใจ",s:0,
+explainCorrect:"ศีลข้อ 1 ไม่ฆ่าสัตว์ คือการมีเมตตาต่อชีวิต",
+explainWrong:"การนิ่งเฉยต่อความรุนแรง ขัดต่อศีลข้อ 1"},
+{q:"เจอเงินตก",c:"คืนเจ้าของ",w:"เก็บไว้",s:1,
+explainCorrect:"ศีลข้อ 2 ไม่ลักทรัพย์ คือความซื่อสัตย์",
+explainWrong:"แม้ไม่มีใครเห็น ก็ถือเป็นการลักทรัพย์"},
+{q:"ทำของแตก",c:"บอกความจริง",w:"โกหก",s:3,
+explainCorrect:"ศีลข้อ 4 ไม่พูดเท็จ คือความจริงใจ",
+explainWrong:"การโกหกทำลายความเชื่อถือ"},
+{q:"เพื่อนชวนดื่ม",c:"ปฏิเสธ",w:"ลองดื่ม",s:4,
+explainCorrect:"ศีลข้อ 5 ไม่เสพของมึนเมา เพื่อรักษาสติ",
+explainWrong:"ของมึนเมาทำให้ขาดสติ"},
+{q:"คนมีแฟนแล้วมาชอบเรา",c:"ถอยออกมา",w:"คุยลับๆ",s:2,
+explainCorrect:"ศีลข้อ 3 รักษาความซื่อสัตย์ในความสัมพันธ์",
+explainWrong:"การคบซ้อนก่อให้เกิดทุกข์"}
+];
+
+while(questionBank.length<25){
+ questionBank.push(...questionBank);
+}
+
+function shuffle(a){return a.sort(()=>Math.random()-0.5);}
+let questions=shuffle(questionBank).slice(0,total);
+
+for(let i=0;i<5;i++){
+ let l=document.createElement("div");
+ l.className="lotus";
+ lotusWrap.appendChild(l);
+}
+
+function updateProgress(){
+ let percent=(current/total)*100;
+ progressBar.style.width=percent+"%";
+ progressText.innerText="ข้อที่ "+(current+1)+" / "+total;
+}
+
+function loadQuestion(){
+ if(current>=total){showResult();return;}
+ let q=questions[current];
+ gameArea.innerHTML=
+ `
+ <div>${q.q}</div>
+ <button onclick="answer(true)">✔ ${q.c}</button>
+ <button onclick="answer(false)">✖ ${q.w}</button>
+ `;
+ updateProgress();
+}
+
+function playSound(ok){
+ let ctx=new (window.AudioContext||window.webkitAudioContext)();
+ let osc=ctx.createOscillator();
+ let gain=ctx.createGain();
+ osc.connect(gain);gain.connect(ctx.destination);
+ osc.frequency.value=ok?700:200;
+ gain.gain.setValueAtTime(.2,ctx.currentTime);
+ gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.5);
+ osc.start();osc.stop(ctx.currentTime+.5);
+}
+
+function answer(correct){
+ let q=questions[current];
+ let color=correct?"#16a34a":"#dc2626";
+ let icon=correct?"✔ ถูกต้อง":"✖ ยังไม่ถูก";
+ let message=correct?q.explainCorrect:q.explainWrong;
+
+ if(correct){
+  score+=10;
+  silaScore[q.s]+=10;
+  silaEarned[q.s]=true;
+  playSound(true);
+ }else{
+  playSound(false);
+ }
+
+ document.getElementById("score").innerText=score;
+
+ gameArea.innerHTML=
+ `
+ <h3 style="color:${color}">${icon}</h3>
+ <p>${message}</p>
+ <button onclick="nextQuestion()">ข้อต่อไป ➜</button>
+ `;
+}
+
+function nextQuestion(){
+ current++;
+ document.querySelectorAll(".lotus").forEach((l,i)=>{
+  if(silaEarned[i]) l.classList.add("active");
+ });
+ loadQuestion();
+}
+
+function showResult(){
+ progressBar.style.width="100%";
+
+ let level="สามเณร",icon="🪷",color="#10b981";
+ if(score>100){level="ศรัทธาชน";icon="🌟",color="#f59e0b";}
+ if(score>160){level="ผู้พิทักษ์แสงธรรม";icon="👑",color="#ef4444";}
+
+ gameArea.innerHTML=
+ `<h3>คะแนนรวม ${score} / 200</h3>
+ <div style="font-size:24px;color:${color};text-shadow:0 0 15px ${color}">
+ ${icon} ระดับ ${level}
+ </div>
+ <button onclick="restart()">เล่นใหม่</button>`;
+
+ new Chart(chartCanvas,{
+  type:'bar',
+  data:{
+   labels:[
+    "ศีล 1 – ไม่ฆ่าสัตว์",
+    "ศีล 2 – ไม่ลักทรัพย์",
+    "ศีล 3 – ไม่ประพฤติผิดในกาม",
+    "ศีล 4 – ไม่พูดเท็จ",
+    "ศีล 5 – ไม่เสพของมึนเมา"
+   ],
+   datasets:[{
+    label:"คะแนนแต่ละศีล",
+    data:silaScore,
+    backgroundColor:["#60a5fa","#34d399","#fbbf24","#f87171","#a78bfa"]
+   }]
+  },
+  options:{
+   responsive:true,
+   plugins:{legend:{display:false}},
+   scales:{
+    y:{beginAtZero:true,max:40}
+   }
+  }
+ });
+
+ certificate.innerHTML=
+ `<div class="cert">
+  <h3>ประกาศนียบัตร</h3>
+  ระดับ ${level}<br>
+  คะแนน ${score} คะแนน
+ </div>`;
+}
+
+function restart(){
+ score=0;current=0;
+ silaScore=[0,0,0,0,0];
+ silaEarned=[false,false,false,false,false];
+ questions=shuffle(questionBank).slice(0,total);
+ document.getElementById("score").innerText=0;
+ document.querySelectorAll(".lotus").forEach(l=>l.classList.remove("active"));
+ chartCanvas.getContext("2d").clearRect(0,0,800,400);
+ certificate.innerHTML="";
+ loadQuestion();
+}
+
+loadQuestion();
+</script>
+
+</body>
+</html>
